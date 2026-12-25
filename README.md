@@ -18,6 +18,8 @@ pip install -r requirements.txt
 
 # For Playwright (browser-based fetching):
 playwright install chromium
+# On a minimal server the browser also needs system libraries:
+playwright install-deps chromium
 ```
 
 ## Configuration
