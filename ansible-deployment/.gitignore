@@ -1,0 +1,12 @@
+# Secrets / vault — commit the ENCRYPTED vault, never plaintext or the password file
+.vault_pass
+vault-password*
+*.decrypted
+secrets.yml
+
+# Local migration artifacts
+*.migrate.db
+tracker-migrate.db
+*.db
+*.db-wal
+*.db-shm

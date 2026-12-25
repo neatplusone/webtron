@@ -1,0 +1,19 @@
+# Phase 2 — configure the freshly-created container (added to webtron_runtime by phase 1).
+- name: Configure webtron container
+  hosts: webtron_runtime
+  gather_facts: false          # bootstrap python first, then gather
+  become: true
+  vars:
+    ansible_user: root
+    ansible_ssh_private_key_file: "{{ webtron_ssh_privkey_file }}"
+    ansible_python_interpreter: /usr/bin/python3
+  pre_tasks:
+    - name: Bootstrap python3 (minimal templates may lack it)
+      ansible.builtin.raw: test -e /usr/bin/python3 || (apt-get update && apt-get install -y python3)
+      changed_when: false
+    - name: Gather facts now that python exists
+      ansible.builtin.setup:
+  roles:
+    - role: base
+    - role: webtron_app
+    - role: nginx_proxy

@@ -1,0 +1,34 @@
+# Managed by Ansible
+[Unit]
+Description=Webtron price & web-content tracker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User={{ webtron_user }}
+Group={{ webtron_user }}
+WorkingDirectory={{ webtron_app_dir }}
+EnvironmentFile={{ webtron_app_dir }}/.env
+# Single worker is mandatory: in-process APScheduler, SQLite single-writer, and
+# in-process auth tokens all break with >1 worker.
+ExecStart={{ webtron_app_dir }}/.venv/bin/uvicorn api:app --host 127.0.0.1 --port {{ webtron_port }} --workers 1
+
+Restart=on-failure
+RestartSec=5
+# Graceful shutdown so the lifespan stop() can close Chromium + checkpoint SQLite.
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=30
+
+# Resource ceilings (Chromium is memory-hungry and spawns many processes).
+MemoryMax={{ webtron_memory_mb }}M
+TasksMax=512
+LimitNOFILE=8192
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=webtron
+
+[Install]
+WantedBy=multi-user.target

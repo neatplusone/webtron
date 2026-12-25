@@ -1,0 +1,11 @@
+# Install with: ansible-galaxy collection install -r requirements.yml
+#
+# Controller also needs the Python libs the Proxmox modules import:
+#   pip install proxmoxer requests
+collections:
+  - name: ansible.posix          # synchronize, mount
+    version: ">=1.5.0"
+  - name: community.general      # timezone, locale_gen
+    version: ">=8.0.0"
+  - name: community.proxmox      # proxmox (LXC lifecycle) — moved here from community.general
+    version: ">=1.0.0"

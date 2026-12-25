@@ -1,0 +1,8 @@
+# Full deploy: provision the LXC, then configure the app inside it.
+#
+#   ansible-playbook site.yml --ask-vault-pass
+#
+# Data seeding is gated behind --tags seed-data and a "DB already exists" guard, so
+# re-running site.yml is safe and will not clobber a live database.
+- import_playbook: playbooks/provision-lxc.yml
+- import_playbook: playbooks/deploy.yml

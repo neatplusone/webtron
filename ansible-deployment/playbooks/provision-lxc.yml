@@ -1,0 +1,8 @@
+# Phase 1 — create the unprivileged LXC on Proxmox and make it reachable.
+# The proxmox API calls run from the controller (delegate_to: localhost); the
+# host-side prep (template download, /dev/shm sizing) runs over SSH to the PVE node.
+- name: Provision webtron LXC
+  hosts: proxmox
+  gather_facts: false
+  roles:
+    - role: lxc_provision

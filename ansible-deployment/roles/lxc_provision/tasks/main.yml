@@ -1,0 +1,79 @@
+---
+# ─── Host-side prep (runs on the PVE node over SSH) ──────────────────────────
+- name: Refresh appliance template catalog
+  ansible.builtin.command: pveam update
+  changed_when: false
+  failed_when: false
+
+- name: Check whether the LXC template is present
+  ansible.builtin.command: "pveam list {{ webtron_template_storage }}"
+  register: pveam_list
+  changed_when: false
+
+- name: Download the Debian template if missing
+  ansible.builtin.command: "pveam download {{ webtron_template_storage }} {{ webtron_template }}"
+  when: webtron_template not in pveam_list.stdout
+  changed_when: true
+
+# ─── Create the container (Proxmox API call from the controller) ─────────────
+- name: Create unprivileged LXC
+  community.proxmox.proxmox:
+    api_host: "{{ proxmox_api_host }}"
+    api_user: "{{ vault_proxmox_api_user }}"
+    api_token_id: "{{ vault_proxmox_api_token_id }}"
+    api_token_secret: "{{ vault_proxmox_api_token_secret }}"
+    validate_certs: "{{ proxmox_validate_certs }}"
+    node: "{{ proxmox_node }}"
+    vmid: "{{ webtron_vmid }}"
+    hostname: "{{ webtron_hostname }}"
+    ostemplate: "{{ webtron_template_storage }}:vztmpl/{{ webtron_template }}"
+    storage: "{{ webtron_rootfs_storage }}"
+    disk: "{{ webtron_disk_gb }}"
+    cores: "{{ webtron_cores }}"
+    memory: "{{ webtron_memory_mb }}"
+    swap: "{{ webtron_swap_mb }}"
+    unprivileged: true
+    features: "{{ webtron_features }}"
+    onboot: true
+    netif:
+      net0: "name=eth0,gw={{ webtron_gateway }},ip={{ webtron_ip_cidr }},bridge={{ webtron_bridge }}"
+    nameserver: "{{ webtron_nameserver }}"
+    pubkey: "{{ lookup('file', webtron_ssh_pubkey_file) }}"
+    state: present
+  delegate_to: localhost
+  register: ct_create
+
+# ─── /dev/shm sizing — a raw lxc.* key the API/module can't set; edit the conf ─
+- name: Ensure /dev/shm is sized for Chromium in the CT config
+  ansible.builtin.lineinfile:
+    path: "/etc/pve/lxc/{{ webtron_vmid }}.conf"
+    line: "lxc.mount.entry: tmpfs dev/shm tmpfs rw,nosuid,nodev,create=dir,size={{ webtron_shm_mb }}M 0 0"
+    regexp: '^lxc\.mount\.entry: tmpfs dev/shm'
+    state: present
+  register: shm_conf
+
+- name: Start (or restart, if shm changed) the container
+  community.proxmox.proxmox:
+    api_host: "{{ proxmox_api_host }}"
+    api_user: "{{ vault_proxmox_api_user }}"
+    api_token_id: "{{ vault_proxmox_api_token_id }}"
+    api_token_secret: "{{ vault_proxmox_api_token_secret }}"
+    validate_certs: "{{ proxmox_validate_certs }}"
+    node: "{{ proxmox_node }}"
+    vmid: "{{ webtron_vmid }}"
+    state: "{{ 'restarted' if shm_conf.changed else 'started' }}"
+  delegate_to: localhost
+
+# ─── Make the container reachable for phase 2 ────────────────────────────────
+- name: Wait for the container's SSH to come up
+  ansible.builtin.wait_for:
+    host: "{{ webtron_ip_cidr.split('/')[0] }}"
+    port: 22
+    timeout: 180
+    delay: 5
+  delegate_to: localhost
+
+- name: Add the container to the runtime inventory group
+  ansible.builtin.add_host:
+    name: "{{ webtron_ip_cidr.split('/')[0] }}"
+    groups: webtron_runtime

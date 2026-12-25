@@ -1,0 +1,59 @@
+---
+- name: Install base OS packages
+  ansible.builtin.apt:
+    name:
+      - python3
+      - python3-venv
+      - python3-pip
+      - rsync
+      - sqlite3
+      - nginx
+      - ca-certificates
+      - curl
+      - gzip
+      - locales
+      - sudo          # required for become_user (dropping to the webtron user)
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Ensure UTF-8 locale is generated
+  community.general.locale_gen:
+    name: "{{ webtron_locale }}"
+    state: present
+
+- name: Set the container timezone (for APScheduler cron accuracy)
+  community.general.timezone:
+    name: "{{ webtron_timezone }}"
+
+- name: Create the webtron service group
+  ansible.builtin.group:
+    name: "{{ webtron_user }}"
+    system: true
+
+- name: Create the webtron service user
+  ansible.builtin.user:
+    name: "{{ webtron_user }}"
+    group: "{{ webtron_user }}"
+    system: true
+    create_home: true            # needs a home for the Playwright browser cache
+    shell: /usr/sbin/nologin
+
+- name: Create application directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ webtron_user }}"
+    group: "{{ webtron_user }}"
+    mode: "0755"
+  loop:
+    - "{{ webtron_app_dir }}"
+
+- name: Create backups directory (owner-only, holds DB copies)
+  ansible.builtin.file:
+    path: "{{ webtron_app_dir }}/backups"
+    state: directory
+    owner: "{{ webtron_user }}"
+    group: "{{ webtron_user }}"
+    mode: "0700"
+# Note: Chromium OS dependencies (`playwright install-deps`) need the venv, so they
+# are installed by the webtron_app role (as root) after the venv is built.

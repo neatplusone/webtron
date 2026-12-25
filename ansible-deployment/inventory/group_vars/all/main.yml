@@ -1,0 +1,52 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Non-secret deployment config. Edit these for your environment.
+# Secrets (Proxmox token, app password, SMTP creds) live in vault.yml next to this file
+# (group_vars/all/*.yml are all loaded; a sibling all.vault.yml would not be).
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Proxmox API / host ───────────────────────────────────────────────────────
+proxmox_api_host: "192.0.2.10"         # PVE host/IP for the API (example address)
+proxmox_ssh_host: "192.0.2.10"         # PVE host/IP for SSH (pveam + /dev/shm conf)
+proxmox_node: "pve"                    # node name as shown in `pvecm nodes` / GUI
+proxmox_validate_certs: false         # false for self-signed PVE certs
+
+# ── Container identity & resources ───────────────────────────────────────────
+webtron_vmid: 150                      # pinned — idempotency key for the proxmox module
+webtron_hostname: "webtron"
+webtron_cores: 2
+webtron_memory_mb: 2048
+webtron_swap_mb: 1024
+webtron_disk_gb: 16
+webtron_shm_mb: 512                    # /dev/shm size (Chromium); set via lxc.mount.entry
+
+# ── Storage / template ───────────────────────────────────────────────────────
+webtron_rootfs_storage: "local-lvm"   # MUST support content type 'rootdir'
+webtron_template_storage: "local"     # MUST support content type 'vztmpl'
+webtron_template: "debian-12-standard_12.7-1_amd64.tar.zst"
+
+# ── Networking (static IP — deterministic, avoids DHCP discovery) ─────────────
+webtron_bridge: "vmbr0"
+webtron_ip_cidr: "192.0.2.150/24"
+webtron_gateway: "192.0.2.1"
+webtron_nameserver: "192.0.2.1"
+
+# ── SSH (controller -> container) ────────────────────────────────────────────
+# Private key used to connect to the existing container (pubkey already installed).
+webtron_ssh_pubkey_file: "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519.pub"
+webtron_ssh_privkey_file: "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519"
+
+# ── App ──────────────────────────────────────────────────────────────────────
+webtron_user: "webtron"
+webtron_app_dir: "/opt/webtron"
+webtron_port: 8000
+webtron_timezone: "UTC"
+webtron_locale: "en_US.UTF-8"
+webtron_domain: ""                     # nginx server_name; "" -> "_" (catch-all)
+webtron_backup_keep_days: 14
+
+# Source of truth for the code to deploy — the repo root (two levels above inventory/).
+webtron_src_dir: "{{ (inventory_dir ~ '/../..') | realpath }}"
+
+# Path on the CONTROLLER to the consistent single-file DB snapshot to seed (see README).
+# Leave empty to start fresh (app creates a new DB on first run).
+webtron_db_snapshot: "/tmp/tracker-migrate.db"

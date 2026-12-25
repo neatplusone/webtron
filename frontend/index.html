@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Webtron</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="login-gate" style="display:none">
+  <div class="login-card">
+    <div class="login-brand">Webtron</div>
+    <form id="login-form">
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="login-password" placeholder="Enter password" autofocus>
+      </div>
+      <div id="login-error" style="display:none;color:var(--red);font-size:0.8rem;margin-bottom:0.5rem;"></div>
+      <button class="btn" type="submit" style="width:100%">Log in</button>
+    </form>
+  </div>
+</div>
+
+<div class="app-shell" id="app-shell">
+  <nav class="nav" aria-label="Main">
+    <a class="nav-brand" href="#items">Webtron</a>
+    <div class="nav-links">
+      <a href="#items" class="nav-link btn btn-secondary btn-small" data-nav="items">Items</a>
+      <a href="#auto-refresh" class="nav-link btn btn-secondary btn-small" data-nav="auto-refresh">Auto-refresh</a>
+      <a href="#groups" class="nav-link btn btn-secondary btn-small" data-nav="groups">Groups</a>
+      <a href="#notifications" class="nav-link btn btn-secondary btn-small" data-nav="notifications">Notifications</a>
+      <a href="#settings" class="nav-link btn btn-secondary btn-small" data-nav="settings">Settings</a>
+      <a href="#add" class="btn btn-small">+ Add Item</a>
+      <button class="btn btn-secondary btn-small" id="logout-btn" style="display:none">Logout</button>
+    </div>
+  </nav>
+
+  <div id="app"></div>
+</div>
+
+<div class="toast-container" id="toasts" role="status" aria-live="polite"></div>
+
+<script src="chart.js"></script>
+<script src="selector-picker.js"></script>
+<script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+---
+# Sensible fallbacks; real values come from group_vars/all/main.yml.
+webtron_cores: 2
+webtron_memory_mb: 2048
+webtron_swap_mb: 1024
+webtron_disk_gb: 16
+webtron_shm_mb: 512
+webtron_bridge: "vmbr0"
+webtron_features: "nesting=1,keyctl=1"

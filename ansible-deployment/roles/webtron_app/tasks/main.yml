@@ -1,0 +1,169 @@
+---
+# An empty password turns API auth off, so refuse to deploy without one.
+- name: Require an app password from the vault
+  ansible.builtin.assert:
+    that:
+      - vault_webtron_password is defined
+      - vault_webtron_password | string | trim | length > 0
+      # Rendered as a double-quoted systemd EnvironmentFile value: a quote, backslash or
+      # line break could end it early (e.g. '""' reads as empty) or inject variables.
+      - vault_webtron_password is not search('["\\\\\r\n]')
+    fail_msg: >-
+      vault_webtron_password is missing, empty, or contains a double quote, backslash or
+      line break. Create inventory/group_vars/all/vault.yml from secrets.example.yml and
+      run with --ask-vault-pass.
+    quiet: true
+
+# ─── Code ────────────────────────────────────────────────────────────────────
+- name: Sync application code (excludes venv, git, data, env)
+  ansible.posix.synchronize:
+    src: "{{ webtron_src_dir }}/"
+    dest: "{{ webtron_app_dir }}/"
+    delete: true
+    rsync_opts:
+      - "--exclude=.venv/"
+      - "--exclude=.git/"
+      - "--exclude=data/"
+      - "--exclude=.env"
+      - "--exclude=__pycache__/"
+      - "--exclude=*.pyc"
+      - "--exclude=.claude/"
+      - "--exclude=ansible-deployment/"
+      - "--exclude=backups/"
+  become: false
+  notify: Restart webtron
+
+- name: Own the code tree
+  ansible.builtin.file:
+    path: "{{ webtron_app_dir }}"
+    state: directory
+    owner: "{{ webtron_user }}"
+    group: "{{ webtron_user }}"
+    recurse: true
+
+# ─── Python venv + deps (built on target as the service user) ────────────────
+- name: Create venv and install requirements
+  ansible.builtin.pip:
+    requirements: "{{ webtron_app_dir }}/requirements.txt"
+    virtualenv: "{{ webtron_app_dir }}/.venv"
+    virtualenv_command: "python3 -m venv"
+  become: true
+  become_user: "{{ webtron_user }}"
+  register: pip_install
+  notify: Restart webtron
+
+# ─── Playwright Chromium ─────────────────────────────────────────────────────
+- name: Install Chromium OS dependencies (root)
+  ansible.builtin.command: "{{ webtron_app_dir }}/.venv/bin/playwright install-deps chromium"
+  changed_when: false        # apt-driven; reports verbosely, treat as idempotent
+
+- name: Install Chromium browser (as service user, into its cache)
+  ansible.builtin.command: "{{ webtron_app_dir }}/.venv/bin/playwright install chromium"
+  become: true
+  become_user: "{{ webtron_user }}"
+  args:
+    creates: "/home/{{ webtron_user }}/.cache/ms-playwright"
+
+# ─── Config (.env rendered from vault, never the dev copy) ────────────────────
+- name: Render .env
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ webtron_app_dir }}/.env"
+    owner: "{{ webtron_user }}"
+    group: "{{ webtron_user }}"
+    mode: "0600"
+  notify: Restart webtron
+
+# ─── Data directory + one-time seed ──────────────────────────────────────────
+- name: Ensure data directory exists
+  ansible.builtin.file:
+    path: "{{ webtron_app_dir }}/data"
+    state: directory
+    owner: "{{ webtron_user }}"
+    group: "{{ webtron_user }}"
+    mode: "0700"
+
+- name: Seed existing data (guarded one-shot — tag seed-data)
+  when: webtron_db_snapshot | length > 0
+  tags: [seed-data, never]
+  block:
+    - name: Check whether a database already exists on the target
+      ansible.builtin.stat:
+        path: "{{ webtron_app_dir }}/data/tracker.db"
+      register: target_db
+
+    - name: Copy the consistent DB snapshot (only if no live DB present)
+      ansible.builtin.copy:
+        src: "{{ webtron_db_snapshot }}"
+        dest: "{{ webtron_app_dir }}/data/tracker.db"
+        owner: "{{ webtron_user }}"
+        group: "{{ webtron_user }}"
+        mode: "0600"
+      when: not target_db.stat.exists
+
+    - name: Sync screenshots / cookies / contexts (only if no live DB present)
+      ansible.posix.synchronize:
+        src: "{{ webtron_src_dir }}/data/{{ item }}/"
+        dest: "{{ webtron_app_dir }}/data/{{ item }}/"
+      loop:
+        - screenshots
+        - cookies
+        - contexts
+      when: not target_db.stat.exists
+
+    - name: Re-own seeded data
+      ansible.builtin.file:
+        path: "{{ webtron_app_dir }}/data"
+        state: directory
+        owner: "{{ webtron_user }}"
+        group: "{{ webtron_user }}"
+        recurse: true
+      when: not target_db.stat.exists
+
+    - name: Verify seeded DB integrity
+      ansible.builtin.command: "sqlite3 {{ webtron_app_dir }}/data/tracker.db 'PRAGMA integrity_check;'"
+      register: integrity
+      changed_when: false
+      failed_when: "'ok' not in integrity.stdout"
+      when: not target_db.stat.exists
+
+# ─── systemd service ─────────────────────────────────────────────────────────
+- name: Install webtron systemd unit
+  ansible.builtin.template:
+    src: webtron.service.j2
+    dest: /etc/systemd/system/webtron.service
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart webtron
+
+- name: Enable and start webtron
+  ansible.builtin.systemd:
+    name: webtron
+    enabled: true
+    state: started
+
+# ─── Daily backup timer ──────────────────────────────────────────────────────
+- name: Install backup script
+  ansible.builtin.template:
+    src: backup.sh.j2
+    dest: "{{ webtron_app_dir }}/backup.sh"
+    owner: "{{ webtron_user }}"
+    group: "{{ webtron_user }}"
+    mode: "0750"
+
+- name: Install backup service + timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - webtron-backup.service
+    - webtron-backup.timer
+  notify: Reload systemd
+
+- name: Enable the daily backup timer
+  ansible.builtin.systemd:
+    name: webtron-backup.timer
+    enabled: true
+    state: started

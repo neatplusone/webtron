@@ -1,0 +1,10 @@
+# Managed by Ansible
+[Unit]
+Description=Webtron daily SQLite backup
+
+[Service]
+Type=oneshot
+User={{ webtron_user }}
+Group={{ webtron_user }}
+UMask=0077
+ExecStart={{ webtron_app_dir }}/backup.sh
